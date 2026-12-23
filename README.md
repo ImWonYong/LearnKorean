@@ -22,4 +22,12 @@ npm run dev
 | `npm run build` | 배포용 앱을 `dist`에 만들기 (HTTPS 주소에 올리면 설치, 오프라인 사용 가능) |
 | `npm run build:single` | 파일 하나짜리 미리보기를 `dist-single`에 만들기 |
 
+## iPad에 설치
+
+1. Safari에서 https://imwonyong.github.io/LearnKorean/ 을 연다.
+2. 공유 버튼을 누르고 "홈 화면에 추가"를 고른다.
+3. 인터넷이 될 때 홈 화면 아이콘으로 한 번 열어 둔다. 그다음부터는 오프라인에서도 열린다.
+
+브랜치에 올리면 GitHub Actions가 검사와 빌드를 거쳐 자동으로 배포한다.
+
 설계는 [docs/design.md](docs/design.md)에 있습니다.
