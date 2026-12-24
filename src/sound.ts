@@ -128,13 +128,21 @@ export async function speak(text: string): Promise<void> {
   const chosen = voices.find((v) => v.voiceURI === voice) ?? voices[0]
   if (chosen) u.voice = chosen
   utterance = u
-  const ended = new Promise<void>((ok) => (u.onend = u.onerror = () => ok()))
+  let over = false
+  u.onend = u.onerror = () => (over = true)
   try {
     synth.speak(u)
   } catch {
     return
   }
-  await Promise.race([ended, wait(2500 + text.length * 900)])
+  // iPad는 끝났다는 신호를 빠뜨리기도 해서, 말하고 있는지도 직접 살핀다
+  const begun = performance.now()
+  let heard = false
+  while (!over && mine === turn && performance.now() - begun < 2500 + text.length * 900) {
+    await wait(60)
+    if (synth.speaking) heard = true
+    else if (heard || performance.now() - begun > 900) break
+  }
   if (utterance === u) utterance = undefined
 }
 

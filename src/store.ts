@@ -12,6 +12,8 @@ export interface Settings {
   auto: 'off' | 'slow' | 'normal'
   /** 한 묶음을 잘 쓰면 저절로 다음 도움 단계로 */
   autoStage: boolean
+  /** 다 쓴 글자와 그림이 움직이기 */
+  motion: boolean
   rate: 'slowest' | 'slow' | 'normal'
   /** 고른 기기 음성의 voiceURI. 비어 있으면 알아서 고른다 */
   voice: string
@@ -24,7 +26,7 @@ export interface Saved {
 
 const KEY = 'learnkorean.v1'
 const EMPTY: Saved = {
-  settings: { stage: 'trace', lockStage: false, tolerance: 'wide', thickness: 'normal', sound: true, stamp: true, auto: 'normal', autoStage: true, rate: 'slow', voice: '' },
+  settings: { stage: 'trace', lockStage: false, tolerance: 'wide', thickness: 'normal', sound: true, stamp: true, auto: 'normal', autoStage: true, motion: true, rate: 'slow', voice: '' },
   done: {},
   words: '',
 }

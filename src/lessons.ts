@@ -1,12 +1,16 @@
 import { glyphFor, isSyllable, type Glyph } from './hangul/compose'
 import { circle, type Pt, type Stroke } from './hangul/strokes'
 
+export type Motion = 'hop' | 'fly' | 'drive' | 'sway'
+
 export interface Item {
   id: string
   label: string
   /** 소리 내어 읽을 말 */
   say: string
   picture?: string
+  /** 그림이 움직이는 모습 */
+  motion?: Motion
   glyphs: Glyph[]
 }
 export interface Group {
@@ -91,14 +95,28 @@ const jamo = (chars: string): Item[] =>
     say: NAMES[c] ?? vowelSound(c),
     glyphs: [glyphFor(c)],
   }))
+/** 뜻이 하나로 분명한 글자에만 그림을 붙인다 */
+const PICTURES: Record<string, string> = {
+  책: '📕', 약: '💊', 산: '⛰️', 문: '🚪', 손: '✋', 돈: '💰', 신: '👟', 달: '🌙', 물: '💧', 별: '⭐', 발: '🦶', 불: '🔥',
+  곰: '🐻', 봄: '🌸', 밥: '🍚', 집: '🏠', 입: '👄', 컵: '🥤', 옷: '👕', 붓: '🖌️', 공: '⚽', 빵: '🍞', 종: '🔔',
+}
+const SWAY = '산문달별불봄종'
 const syllables = (chars: string): Item[] =>
-  [...chars].map((c) => ({ id: `syl:${c}`, label: c, say: c, glyphs: [glyphFor(c)] }))
+  [...chars].map((c) => ({
+    id: `syl:${c}`,
+    label: c,
+    say: c,
+    picture: PICTURES[c],
+    motion: SWAY.includes(c) ? 'sway' : 'hop',
+    glyphs: [glyphFor(c)],
+  }))
 
-export const wordItem = (word: string, picture?: string): Item => ({
+export const wordItem = (word: string, picture?: string, motion?: Motion): Item => ({
   id: `word:${word}`,
   label: word,
   say: word,
   picture,
+  motion,
   glyphs: [...word].map(glyphFor),
 })
 
@@ -121,8 +139,8 @@ const byVowel = (v: string): string => {
 
 const words = (list: string): Item[] =>
   list.split(' ').map((s) => {
-    const [w, pic] = s.split(':')
-    return wordItem(w!, pic)
+    const [w, pic, motion] = s.split(':')
+    return wordItem(w!, pic, motion as Motion | undefined)
   })
 
 export const LEVELS: Level[] = [
@@ -155,8 +173,8 @@ export const LEVELS: Level[] = [
   {
     id: 'word', name: '낱말', hint: '그림 보고 쓰기', cover: glyphFor('집'),
     groups: [
-      { name: '받침 없는 낱말', items: words('아이:👶 오이:🥒 우유:🥛 나비:🦋 나무:🌳 포도:🍇 사과:🍎 토끼:🐰 모자:👒 기차:🚂 바나나:🍌 코끼리:🐘') },
-      { name: '받침 있는 낱말', items: words('곰:🐻 물:💧 집:🏠 달:🌙 별:⭐ 책:📕 공:⚽ 딸기:🍓 수박:🍉 가방:🎒 당근:🥕 고양이:🐱 강아지:🐶 자동차:🚗') },
+      { name: '받침 없는 낱말', items: words('아이:👶 오이:🥒 우유:🥛 나비:🦋:fly 나무:🌳:sway 포도:🍇:sway 사과:🍎 토끼:🐰 모자:👒 기차:🚂:drive 바나나:🍌 코끼리:🐘') },
+      { name: '받침 있는 낱말', items: words('곰:🐻 물:💧 집:🏠 달:🌙:sway 별:⭐:sway 책:📕 공:⚽ 딸기:🍓 수박:🍉 가방:🎒 당근:🥕 고양이:🐱 강아지:🐶 자동차:🚗:drive') },
     ],
   },
 ]

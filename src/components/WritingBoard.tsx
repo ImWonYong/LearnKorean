@@ -16,6 +16,8 @@ interface Props {
   stage: Stage
   tolerance: Settings['tolerance']
   thickness: Settings['thickness']
+  /** 다 쓰면 글자가 통통 뛴다 */
+  lively: boolean
   onStroke: () => void
   /** helped: 길을 보여 주는 도움을 받았는지 */
   onDone: (helped: boolean) => void
@@ -38,7 +40,7 @@ const TRIES_BEFORE_HELP = 2
 /** 이만큼(ms) 가만히 있으면 손가락이 갈 길을 움직여 보여 준다 */
 const IDLE_HINT = 7000
 
-export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...events }: Props) {
+export function WritingBoard({ ref, glyph, stage, tolerance, thickness, lively, ...events }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const handle = useRef<BoardHandle | null>(null)
   const cb = useRef(events)
@@ -132,18 +134,21 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
         return
       }
 
+      g.save()
+      if (dance !== null) pose()
       if (stage === 'free') {
         if (comparing) for (const s of strokes) path(s, COLOR.current, weight)
         for (const s of finished) path(s, COLOR.ink, inkWeight)
         for (const f of fingers.values()) path(f.ink, COLOR.ink, inkWeight)
+        g.restore()
         return
       }
 
       const complete = current >= strokes.length
       const now = strokes[current]
       const help = stage === 'trace' || tries >= TRIES_BEFORE_HELP
-      if (stage === 'trace') for (const s of strokes) path(s, COLOR.guide, weight)
-      if (stage === 'dots') for (const s of strokes) path(s, '#a89f8c', 0.012, [0.001, 0.03])
+      if (stage === 'trace' && !complete) for (const s of strokes) path(s, COLOR.guide, weight)
+      if (stage === 'dots' && !complete) for (const s of strokes) path(s, '#a89f8c', 0.012, [0.001, 0.03])
       if (now && help) path(now, COLOR.current, weight)
 
       if (stage === 'trace') {
@@ -153,6 +158,7 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
         for (const s of finished) path(s, COLOR.ink, inkWeight)
         for (const f of fingers.values()) if (!f.spent) path(f.ink, COLOR.ink, inkWeight)
       }
+      g.restore()
       if (complete || !now) return
       if (help) {
         const rest = now.slice(tracer.idx)
@@ -201,6 +207,39 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
       }, IDLE_HINT)
     }
 
+    let danceTimer = 0
+    /** 춤을 시작한 때. 글자 모양이 흐트러지지 않게 글자 전체가 함께 뛴다 */
+    let dance: number | null = null
+    let beat = 0
+    const stopDance = () => {
+      cancelAnimationFrame(danceTimer)
+      dance = null
+    }
+    const startDance = () => {
+      if (!lively) return
+      stopDance()
+      dance = performance.now()
+      const run = (t: number) => {
+        if (dance === null) return
+        beat = Math.max(0, t - dance) / 1000
+        redraw()
+        danceTimer = requestAnimationFrame(run)
+      }
+      danceTimer = requestAnimationFrame(run)
+    }
+    /** 뛰어오르고, 닿을 때 살짝 눌리고, 좌우로 기운다 */
+    const pose = () => {
+      const warm = Math.min(1, beat / 0.25)
+      const phase = (beat / 0.62) % 1
+      const up = Math.sin(Math.PI * phase)
+      const squash = warm * 0.09 * (1 - up) ** 3
+      const small = 1 - 0.1 * warm
+      g.translate(size * 0.5, size * (0.92 - 0.075 * up * warm))
+      g.rotate(0.06 * warm * Math.sin((beat / 1.24) * Math.PI * 2))
+      g.scale(small * (1 + squash), small * (1 - squash))
+      g.translate(-size * 0.5, -size * 0.92)
+    }
+
     let demoTimer = 0
     const stopDemo = () => {
       cancelAnimationFrame(demoTimer)
@@ -234,6 +273,7 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
     }
     const reset = () => {
       stopDemo()
+      stopDance()
       current = 0
       tries = 0
       helped = false
@@ -250,6 +290,7 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
       compare: () => {
         stopDemo()
         comparing = true
+        startDance()
         redraw()
         cb.current.onDone(false)
       },
@@ -271,7 +312,10 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
       const next = glyph.strokes[current]
       if (next) cb.current.onStroke()
       if (next) tracer = new StrokeTracer(next, tol)
-      else cb.current.onDone(helped)
+      else {
+        startDance()
+        cb.current.onDone(helped)
+      }
     }
     const active = () => (stage === 'free' ? !comparing : current < strokes.length)
 
@@ -354,6 +398,7 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
     return () => {
       ro.disconnect()
       stopHint()
+      stopDance()
       cancelAnimationFrame(frame)
       cancelAnimationFrame(demoTimer)
       el.removeEventListener('pointerdown', down)
@@ -364,7 +409,7 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
       el.removeEventListener('touchmove', block)
       handle.current = null
     }
-  }, [glyph, stage, tolerance, thickness])
+  }, [glyph, stage, tolerance, thickness, lively])
 
   return <canvas ref={canvas} className="board" role="img" aria-label={`${glyph.text} 쓰는 칸`} />
 }

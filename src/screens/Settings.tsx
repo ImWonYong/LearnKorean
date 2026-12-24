@@ -70,7 +70,7 @@ export function Settings({ onBack, onRecord }: { onBack: () => void; onRecord: (
       <Choice name="stage" label="도움 단계" hint="연습을 시작하는 단계예요. 오른쪽으로 갈수록 도움이 줄어요." options={STAGES} />
       <Choice
         name="auto" label="저절로 다음 글자로" hint="다 쓰고 말이 끝나면 잠깐 쉬었다가 넘어가요."
-        options={[{ id: 'slow', name: '5초 뒤' }, { id: 'normal', name: '2.5초 뒤' }, { id: 'off', name: '끄기' }]}
+        options={[{ id: 'normal', name: '1초 뒤' }, { id: 'slow', name: '3초 뒤' }, { id: 'off', name: '끄기' }]}
       />
       <Choice name="autoStage" label="저절로 다음 단계로" hint="한 묶음을 도움 없이 잘 쓰면 도움을 한 단계 줄여 다시 써요." options={ON_OFF} />
       <Choice name="lockStage" label="단계 단추 숨기기" hint="연습 중에 학생이 단계를 바꾸지 못하게 해요." options={ON_OFF} />
@@ -100,6 +100,7 @@ export function Settings({ onBack, onRecord }: { onBack: () => void; onRecord: (
         />
       )}
       <Choice name="sound" label="소리" hint="글자 읽기와 획 소리예요." options={ON_OFF} />
+      <Choice name="motion" label="움직임" hint="다 쓰면 글자와 그림이 움직여요. 움직임에 예민한 학생은 꺼 주세요." options={ON_OFF} />
       <Choice name="stamp" label="칭찬 도장" hint="다 쓰면 도장을 찍어 줘요." options={ON_OFF} />
       <section>
         <div>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { GlyphView } from '../components/GlyphView'
+import { WordShow } from '../components/WordShow'
 import { WritingBoard, type BoardHandle } from '../components/WritingBoard'
 import type { Item } from '../lessons'
 import { PRAISE, speak, stopSpeaking, tick } from '../sound'
@@ -12,7 +13,10 @@ export const STAGES: { id: Stage; name: string; invite: string }[] = [
   { id: 'free', name: '혼자 쓰기', invite: '이번에는 혼자서 써 볼까요?' },
 ]
 /** 말이 끝나고 다음으로 넘어가기까지 쉬는 시간(ms) */
-const REST = { slow: 5000, normal: 2500 }
+const REST = { slow: 3000, normal: 1000 }
+/** 낱말과 그림이 움직이는 장면을 볼 시간(ms) */
+const SHOW = 1200
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
 /** 이만큼을 도움 없이 쓰면 다음 단계로 간다 */
 const PASS = 0.8
 
@@ -40,6 +44,8 @@ export function Practice({ items, start, onBack, next: nextGroup }: Props) {
   const [done, setDone] = useState(false)
   const [ink, setInk] = useState(false)
   const [waiting, setWaiting] = useState(0)
+  /** 곧 저절로 넘어간다. 말하는 동안에도 멈출 수 있게 미리 알린다 */
+  const [leaving, setLeaving] = useState(false)
   const [summary, setSummary] = useState<Summary | null>(null)
   const board = useRef<BoardHandle>(null)
   /** 이번 묶음의 성적. 화면에는 보여 주지 않는다 */
@@ -51,15 +57,19 @@ export function Practice({ items, start, onBack, next: nextGroup }: Props) {
   const glyph = item.glyphs[part]!
   const lastPart = part === item.glyphs.length - 1
   const isWord = item.glyphs.length > 1
+  const lively = settings.motion && !calm.matches
+  const show = lively && lastPart && (isWord || !!item.picture)
 
   const say = useCallback((t: string) => (settings.sound ? speak(t) : Promise.resolve()), [settings.sound])
   const hold = () => {
     turn.current++
     setWaiting(0)
+    setLeaving(false)
   }
   /** 할 말을 다 한 뒤 잠깐 쉬고 저절로 넘어간다 */
   const sayThenGo = async (text: string, extra = 0) => {
     const mine = ++turn.current
+    setLeaving(settings.auto !== 'off')
     await say(text)
     if (mine !== turn.current || settings.auto === 'off') return
     setWaiting(REST[settings.auto] + extra)
@@ -109,7 +119,7 @@ export function Practice({ items, start, onBack, next: nextGroup }: Props) {
     else s = { invite: '여기까지 모두 다 썼어요.', button: '마치기', go: onBack, last: true }
     setSummary(s)
     if (s.last) void say(PRAISE)
-    else void sayThenGo(PRAISE, 2000)
+    else void sayThenGo(PRAISE, 1500)
   }
 
   const finish = (helped: boolean) => {
@@ -121,7 +131,7 @@ export function Practice({ items, start, onBack, next: nextGroup }: Props) {
       t.written++
       if (!t.helped) t.well++
     }
-    void sayThenGo(lastPart ? item.say : glyph.text)
+    void sayThenGo(lastPart ? item.say : glyph.text, show ? SHOW : 0)
   }
   const next = () => {
     clear()
@@ -152,13 +162,20 @@ export function Practice({ items, start, onBack, next: nextGroup }: Props) {
 
   const waitStyle = { '--wait': `${waiting}ms` } as CSSProperties
   const goClass = waiting ? 'go waiting' : 'go'
-  const pause = waiting > 0 && <button onClick={hold}>잠깐 멈추기</button>
+  const pause = leaving && <button onClick={hold}>잠깐 멈추기</button>
 
   if (summary)
     return (
       <main className="summary">
         {settings.stamp && <div className="stamp" aria-hidden="true">참<br />잘했어요</div>}
         <h1>다 썼어요!</h1>
+        <div className={lively ? 'parade lively' : 'parade'} aria-hidden="true">
+          {items.map((it, i) => (
+            <span key={it.id} style={{ animationDelay: `${i * 0.08}s` }}>
+              {it.glyphs.map((g, k) => <GlyphView key={k} glyph={g} />)}
+            </span>
+          ))}
+        </div>
         <p role="status">{summary.invite}</p>
         <div>
           <button className="plain" onClick={onBack}>그만하기</button>
@@ -189,18 +206,19 @@ export function Practice({ items, start, onBack, next: nextGroup }: Props) {
         <button className="plain" onClick={() => { hold(); void speak(item.say) }}>소리 듣기</button>
       </header>
 
-      <div className="paper">
+      <div className={lively ? 'paper arrive' : 'paper'} key={`${item.id}/${part}/${round}`}>
         <WritingBoard
-          key={`${item.id}/${part}/${round}`}
           ref={board}
           glyph={glyph}
           stage={stage}
           tolerance={settings.tolerance}
           thickness={settings.thickness}
+          lively={lively}
           onStroke={() => settings.sound && tick()}
           onDone={finish}
           onInk={setInk}
         />
+        {done && show && <WordShow item={item} late={stage === 'free'} />}
         {done && lastPart && settings.stamp && (
           <div className="stamp" aria-hidden="true">참<br />잘했어요</div>
         )}
