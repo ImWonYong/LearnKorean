@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { GlyphView } from './components/GlyphView'
 import { LEVELS, parseWords, wordItem, type Level } from './lessons'
 import { Practice } from './screens/Practice'
+import { Recorder } from './screens/Recorder'
 import { Settings } from './screens/Settings'
 import { useSaved } from './store'
 
@@ -30,12 +31,15 @@ function HoldButton({ onHold }: { onHold: () => void }) {
   )
 }
 
+const groupName = (level: Level, name: string) => (level.id === 'batchim' ? `${name} 받침` : name)
+
 export function App() {
   const { done, words } = useSaved()
   const [levelId, setLevelId] = useState<Level['id'] | null>(null)
   const [groupIndex, setGroupIndex] = useState(0)
   const [itemIndex, setItemIndex] = useState<number | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [recording, setRecording] = useState(false)
 
   const levels = useMemo(() => {
     const mine = parseWords(words).map((w) => wordItem(w))
@@ -44,7 +48,8 @@ export function App() {
     )
   }, [words])
 
-  if (settingsOpen) return <Settings onBack={() => setSettingsOpen(false)} />
+  if (recording) return <Recorder levels={levels} onBack={() => setRecording(false)} />
+  if (settingsOpen) return <Settings onBack={() => setSettingsOpen(false)} onRecord={() => setRecording(true)} />
 
   const level = levels.find((l) => l.id === levelId)
   if (!level)
@@ -67,9 +72,16 @@ export function App() {
     )
 
   const group = level.groups[groupIndex] ?? level.groups[0]!
+  const following = level.groups[groupIndex + 1]
   if (itemIndex !== null)
     return (
-      <Practice items={group.items} index={itemIndex} onIndex={setItemIndex} onBack={() => setItemIndex(null)} />
+      <Practice
+        key={`${level.id}/${group.name}`}
+        items={group.items}
+        start={itemIndex}
+        onBack={() => setItemIndex(null)}
+        next={following && { name: groupName(level, following.name), go: () => { setGroupIndex(groupIndex + 1); setItemIndex(0) } }}
+      />
     )
 
   return (
@@ -81,7 +93,7 @@ export function App() {
       <nav className="tabs" aria-label="묶음">
         {level.groups.map((gr, i) => (
           <button key={gr.name} aria-pressed={gr === group} onClick={() => setGroupIndex(i)}>
-            {level.id === 'batchim' ? `${gr.name} 받침` : gr.name}
+            {groupName(level, gr.name)}
           </button>
         ))}
       </nav>

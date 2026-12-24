@@ -4,10 +4,17 @@ export type Stage = 'trace' | 'dots' | 'start' | 'free'
 export interface Settings {
   stage: Stage
   lockStage: boolean
-  tolerance: 'wide' | 'normal' | 'narrow'
+  tolerance: 'max' | 'wide' | 'normal' | 'narrow'
   thickness: 'thin' | 'normal' | 'thick'
   sound: boolean
   stamp: boolean
+  /** 다 쓰면 저절로 다음 글자로 */
+  auto: 'off' | 'slow' | 'normal'
+  /** 한 묶음을 잘 쓰면 저절로 다음 도움 단계로 */
+  autoStage: boolean
+  rate: 'slowest' | 'slow' | 'normal'
+  /** 고른 기기 음성의 voiceURI. 비어 있으면 알아서 고른다 */
+  voice: string
 }
 export interface Saved {
   settings: Settings
@@ -17,7 +24,7 @@ export interface Saved {
 
 const KEY = 'learnkorean.v1'
 const EMPTY: Saved = {
-  settings: { stage: 'trace', lockStage: false, tolerance: 'wide', thickness: 'normal', sound: true, stamp: true },
+  settings: { stage: 'trace', lockStage: false, tolerance: 'wide', thickness: 'normal', sound: true, stamp: true, auto: 'normal', autoStage: true, rate: 'slow', voice: '' },
   done: {},
   words: '',
 }
@@ -47,6 +54,8 @@ export const setSetting = (patch: Partial<Settings>) =>
   update({ settings: { ...state.settings, ...patch } })
 export const markDone = (id: string) =>
   update({ done: { ...state.done, [id]: (state.done[id] ?? 0) + 1 } })
+
+export const getSettings = () => state.settings
 
 export const useSaved = () =>
   useSyncExternalStore(

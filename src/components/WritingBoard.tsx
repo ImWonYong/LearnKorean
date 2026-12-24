@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import type { Glyph } from '../hangul/compose'
 import type { Pt, Stroke } from '../hangul/strokes'
-import { dist, resample, StrokeTracer } from '../hangul/tracer'
+import { dist, resample, strokeLength, StrokeTracer } from '../hangul/tracer'
 import type { Settings, Stage } from '../store'
 
 export interface BoardHandle {
@@ -17,7 +17,8 @@ interface Props {
   tolerance: Settings['tolerance']
   thickness: Settings['thickness']
   onStroke: () => void
-  onDone: () => void
+  /** helped: 길을 보여 주는 도움을 받았는지 */
+  onDone: (helped: boolean) => void
   onInk: (hasInk: boolean) => void
 }
 
@@ -29,11 +30,13 @@ const COLOR = {
   ink: '#24439b',
   marker: '#e8452c',
 }
-const TOLERANCE = { wide: 0.14, normal: 0.1, narrow: 0.065 }
+const TOLERANCE = { max: 0.18, wide: 0.14, normal: 0.1, narrow: 0.065 }
 const STAGE_TOLERANCE = { trace: 1, dots: 1.2, start: 1.5, free: 1 }
 const THICKNESS = { thin: 0.75, normal: 1, thick: 1.25 }
 /** 이만큼 다시 해보면 안내선을 보여 준다 */
 const TRIES_BEFORE_HELP = 2
+/** 이만큼(ms) 가만히 있으면 손가락이 갈 길을 움직여 보여 준다 */
+const IDLE_HINT = 7000
 
 export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...events }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -61,13 +64,16 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
     let size = 0
     let current = 0
     let tries = 0
+    let helped = false
+    let hint: number | null = null
+    let idle = 0
     let tracer = new StrokeTracer(glyph.strokes[0]!, tol)
     let finished: Stroke[] = []
     let comparing = false
     let demo: { stroke: number; at: number } | null = null
     let frame = 0
     /** 화면에 닿아 있는 손가락과 그 자취. spent: 획을 마쳐 뗄 때까지 쉬는 손가락 */
-    const fingers = new Map<number, { ink: Stroke; spent: boolean; end?: Pt }>()
+    const fingers = new Map<number, { ink: Stroke; spent: boolean; end?: Pt; from: number; kept: number }>()
 
     const path = (s: Stroke, color: string, w: number, dash: number[] = []) => {
       if (!s.length) return
@@ -153,26 +159,64 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
         path(rest, COLOR.path, 0.009, [0.001, 0.024])
         arrow(now)
       }
-      if (help || !tracer.started) marker(tracer.target, String(current + 1))
+      if (help || !tracer.started || !fingers.size) marker(tracer.target, String(current + 1))
+      if (hint !== null) {
+        const p = now[Math.min(now.length - 1, Math.floor(hint))]!
+        g.globalAlpha = 0.55
+        g.fillStyle = COLOR.marker
+        g.beginPath()
+        g.arc(p.x * size, p.y * size, size * 0.055, 0, Math.PI * 2)
+        g.fill()
+        g.globalAlpha = 1
+      }
     }
     const redraw = () => {
       if (!frame) frame = requestAnimationFrame(draw)
+    }
+
+    let hintTimer = 0
+    const stopHint = () => {
+      clearTimeout(idle)
+      cancelAnimationFrame(hintTimer)
+      hint = null
+    }
+    /** 한동안 쓰지 않으면 다음에 갈 길을 보여 준다 */
+    const waitForHint = () => {
+      stopHint()
+      if (stage === 'free') return
+      idle = window.setTimeout(() => {
+        const s = strokes[current]
+        if (!s || demo || fingers.size) return
+        let last = performance.now()
+        hint = tracer.idx
+        const run = (t: number) => {
+          if (hint === null) return
+          hint += Math.max(0, Math.min(50, t - last)) * 0.04
+          last = t
+          redraw()
+          if (hint >= s.length) waitForHint()
+          else hintTimer = requestAnimationFrame(run)
+        }
+        hintTimer = requestAnimationFrame(run)
+      }, IDLE_HINT)
     }
 
     let demoTimer = 0
     const stopDemo = () => {
       cancelAnimationFrame(demoTimer)
       demo = null
+      waitForHint()
       redraw()
     }
     const startDemo = () => {
+      stopHint()
       cancelAnimationFrame(demoTimer)
       let last = performance.now()
       let pause = 0
       demo = { stroke: 0, at: 0 }
       const run = (t: number) => {
         if (!demo) return
-        const dt = Math.min(50, t - last)
+        const dt = Math.max(0, Math.min(50, t - last))
         last = t
         if (pause > 0) pause -= dt
         else if (demo.stroke >= strokes.length) return stopDemo()
@@ -192,6 +236,7 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
       stopDemo()
       current = 0
       tries = 0
+      helped = false
       finished = []
       comparing = false
       fingers.clear()
@@ -206,7 +251,7 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
         stopDemo()
         comparing = true
         redraw()
-        cb.current.onDone()
+        cb.current.onDone(false)
       },
     }
 
@@ -218,20 +263,22 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
       const f = fingers.get(id)
       if (!f || !tracer.done) return
       finished.push(f.ink)
+      helped ||= tries >= TRIES_BEFORE_HELP
       f.spent = true
       f.end = tracer.pts[tracer.pts.length - 1]
       current++
       tries = 0
       const next = glyph.strokes[current]
-      cb.current.onStroke()
+      if (next) cb.current.onStroke()
       if (next) tracer = new StrokeTracer(next, tol)
-      else cb.current.onDone()
+      else cb.current.onDone(helped)
     }
     const active = () => (stage === 'free' ? !comparing : current < strokes.length)
 
     const down = (e: PointerEvent) => {
       e.preventDefault()
       if (demo) stopDemo()
+      stopHint()
       if (!active()) return
       try {
         el.setPointerCapture(e.pointerId)
@@ -239,7 +286,7 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
         // 이미 떨어진 손가락
       }
       const p = at(e)
-      fingers.set(e.pointerId, { ink: [p], spent: false })
+      fingers.set(e.pointerId, { ink: [p], spent: false, from: tracer.idx, kept: 0 })
       if (stage === 'free') cb.current.onInk(true)
       else {
         tracer.down(p)
@@ -264,7 +311,9 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
         if (stage === 'free') continue
         // 손바닥이 함께 닿아도 자취가 섞이지 않게 손가락마다 이어 잰다
         tracer.down(f.ink[f.ink.length - 2]!)
+        const before = tracer.idx
         tracer.move(p)
+        if (tracer.idx > before) f.kept = f.ink.length
         follow(e.pointerId)
         if (f.spent) break
       }
@@ -276,10 +325,11 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
       fingers.delete(e.pointerId)
       if (stage === 'free') finished.push(f.ink)
       else if (stage !== 'trace' && !f.spent && fingers.size === 0) {
-        // 획을 다 긋지 못하면 자취만 지우고 처음 자리에서 다시 시작한다
-        tries++
-        tracer.reset()
+        // 나아간 데까지는 남겨 두고, 멈춘 자리에서 이어 쓴다. 전혀 나아가지 못하면 도움을 늘린다
+        if (tracer.idx > f.from) finished.push(f.ink.slice(0, f.kept))
+        else if (strokeLength(f.ink) > 0.05) tries++
       }
+      if (!fingers.size && current < strokes.length) waitForHint()
       redraw()
     }
     const block = (e: Event) => e.preventDefault()
@@ -299,9 +349,11 @@ export function WritingBoard({ ref, glyph, stage, tolerance, thickness, ...event
       redraw()
     })
     ro.observe(el)
+    waitForHint()
 
     return () => {
       ro.disconnect()
+      stopHint()
       cancelAnimationFrame(frame)
       cancelAnimationFrame(demoTimer)
       el.removeEventListener('pointerdown', down)

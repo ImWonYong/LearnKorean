@@ -1,67 +1,172 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { GlyphView } from '../components/GlyphView'
 import { WritingBoard, type BoardHandle } from '../components/WritingBoard'
 import type { Item } from '../lessons'
-import { speak, tick } from '../sound'
+import { PRAISE, speak, stopSpeaking, tick } from '../sound'
 import { markDone, setSetting, useSaved, type Stage } from '../store'
 
-export const STAGES: { id: Stage; name: string }[] = [
-  { id: 'trace', name: '따라 쓰기' },
-  { id: 'dots', name: '점선' },
-  { id: 'start', name: '시작점' },
-  { id: 'free', name: '혼자 쓰기' },
+export const STAGES: { id: Stage; name: string; invite: string }[] = [
+  { id: 'trace', name: '따라 쓰기', invite: '이번에는 길을 따라 써 볼까요?' },
+  { id: 'dots', name: '점선', invite: '이번에는 점선을 따라 써 볼까요?' },
+  { id: 'start', name: '시작점', invite: '이번에는 시작점만 보고 써 볼까요?' },
+  { id: 'free', name: '혼자 쓰기', invite: '이번에는 혼자서 써 볼까요?' },
 ]
+/** 말이 끝나고 다음으로 넘어가기까지 쉬는 시간(ms) */
+const REST = { slow: 5000, normal: 2500 }
+/** 이만큼을 도움 없이 쓰면 다음 단계로 간다 */
+const PASS = 0.8
 
+interface Summary {
+  invite: string
+  button: string
+  go: () => void
+  /** 더 할 것이 없으면 저절로 넘어가지 않는다 */
+  last?: boolean
+}
 interface Props {
   items: Item[]
-  index: number
-  onIndex: (i: number) => void
+  start: number
   onBack: () => void
+  /** 다음 묶음. 마지막 묶음이면 없다 */
+  next?: { name: string; go: () => void }
 }
 
-export function Practice({ items, index, onIndex, onBack }: Props) {
+export function Practice({ items, start, onBack, next: nextGroup }: Props) {
   const { settings } = useSaved()
-  const item = items[index]!
+  const [index, setIndex] = useState(start)
   const [part, setPart] = useState(0)
+  const [stage, setStage] = useState(settings.stage)
+  const [round, setRound] = useState(0)
   const [done, setDone] = useState(false)
   const [ink, setInk] = useState(false)
+  const [waiting, setWaiting] = useState(0)
+  const [summary, setSummary] = useState<Summary | null>(null)
   const board = useRef<BoardHandle>(null)
+  /** 이번 묶음의 성적. 화면에는 보여 주지 않는다 */
+  const tally = useRef({ seen: 0, written: 0, well: 0, helped: false })
+  /** 말하기나 기다리기를 그만두면 바뀌는 번호 */
+  const turn = useRef(0)
+
+  const item = items[index]!
   const glyph = item.glyphs[part]!
   const lastPart = part === item.glyphs.length - 1
   const isWord = item.glyphs.length > 1
 
-  const say = (t: string) => settings.sound && speak(t)
+  const say = useCallback((t: string) => (settings.sound ? speak(t) : Promise.resolve()), [settings.sound])
+  const hold = () => {
+    turn.current++
+    setWaiting(0)
+  }
+  /** 할 말을 다 한 뒤 잠깐 쉬고 저절로 넘어간다 */
+  const sayThenGo = async (text: string, extra = 0) => {
+    const mine = ++turn.current
+    await say(text)
+    if (mine !== turn.current || settings.auto === 'off') return
+    setWaiting(REST[settings.auto] + extra)
+  }
+
+  useEffect(() => {
+    if (!summary) void say(item.say)
+    // 새 글자를 열 때 한 번만 읽는다
+  }, [item, round, summary, say])
+  useEffect(() => {
+    const box = turn
+    return () => {
+      box.current++
+      stopSpeaking()
+    }
+  }, [])
+
   const clear = () => {
+    hold()
     setDone(false)
     setInk(false)
   }
-  useEffect(() => {
-    if (settings.sound) speak(item.say)
-    // 새 글자를 열 때 한 번만 읽는다
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item])
-
-  const go = (i: number) => {
+  /** 이 묶음을 처음부터 */
+  const restart = (s: Stage) => {
     clear()
+    setSummary(null)
+    tally.current = { seen: 0, written: 0, well: 0, helped: false }
+    setStage(s)
+    setIndex(0)
     setPart(0)
-    onIndex(i)
+    setRound((r) => r + 1)
   }
-  const finish = () => {
+
+  const finishGroup = () => {
+    clear()
+    const { seen, written, well } = tally.current
+    if (!written) return onBack()
+    const at = STAGES.findIndex((s) => s.id === stage)
+    const up = STAGES[at + 1]
+    let s: Summary
+    if (settings.autoStage && well / seen < PASS)
+      s = { invite: '한 번 더 써 볼까요?', button: '한 번 더 쓰기', go: () => restart(stage) }
+    else if (settings.autoStage && up)
+      s = { invite: up.invite, button: '계속하기', go: () => restart(up.id) }
+    else if (nextGroup)
+      s = { invite: `다음 묶음: ${nextGroup.name}`, button: '다음 묶음', go: nextGroup.go }
+    else s = { invite: '여기까지 모두 다 썼어요.', button: '마치기', go: onBack, last: true }
+    setSummary(s)
+    if (s.last) void say(PRAISE)
+    else void sayThenGo(PRAISE, 2000)
+  }
+
+  const finish = (helped: boolean) => {
+    const t = tally.current
+    t.helped ||= helped
     setDone(true)
-    if (lastPart) markDone(item.id)
-    say(lastPart ? item.say : glyph.text)
+    if (lastPart) {
+      markDone(item.id)
+      t.written++
+      if (!t.helped) t.well++
+    }
+    void sayThenGo(lastPart ? item.say : glyph.text)
   }
   const next = () => {
-    if (done && !lastPart) {
-      clear()
-      setPart(part + 1)
-    } else if (index < items.length - 1) go(index + 1)
-    else onBack()
+    clear()
+    if (done && !lastPart) return setPart(part + 1)
+    tally.current.seen++
+    tally.current.helped = false
+    if (index === items.length - 1) return finishGroup()
+    setPart(0)
+    setIndex(index + 1)
   }
   const again = () => {
+    // 다 쓴 것을 다시 쓸 때는 먼저 쓴 것을 셈에서 뺀다
+    if (done && lastPart) {
+      tally.current.written--
+      if (!tally.current.helped) tally.current.well--
+    }
     clear()
     board.current?.reset()
   }
+
+  const go = useRef<() => void>(next)
+  go.current = summary ? summary.go : next
+  useEffect(() => {
+    if (!waiting) return
+    const id = setTimeout(() => go.current(), waiting)
+    return () => clearTimeout(id)
+  }, [waiting])
+
+  const waitStyle = { '--wait': `${waiting}ms` } as CSSProperties
+  const goClass = waiting ? 'go waiting' : 'go'
+  const pause = waiting > 0 && <button onClick={hold}>잠깐 멈추기</button>
+
+  if (summary)
+    return (
+      <main className="summary">
+        {settings.stamp && <div className="stamp" aria-hidden="true">참<br />잘했어요</div>}
+        <h1>다 썼어요!</h1>
+        <p role="status">{summary.invite}</p>
+        <div>
+          <button className="plain" onClick={onBack}>그만하기</button>
+          {pause}
+          <button className={goClass} style={waitStyle} onClick={summary.go}>{summary.button}</button>
+        </div>
+      </main>
+    )
 
   return (
     <main className="practice">
@@ -81,15 +186,15 @@ export function Practice({ items, index, onIndex, onBack }: Props) {
             <h1>{item.label}</h1>
           )}
         </div>
-        <button className="plain" onClick={() => speak(item.say)}>소리 듣기</button>
+        <button className="plain" onClick={() => { hold(); void speak(item.say) }}>소리 듣기</button>
       </header>
 
       <div className="paper">
         <WritingBoard
-          key={`${item.id}/${part}`}
+          key={`${item.id}/${part}/${round}`}
           ref={board}
           glyph={glyph}
-          stage={settings.stage}
+          stage={stage}
           tolerance={settings.tolerance}
           thickness={settings.thickness}
           onStroke={() => settings.sound && tick()}
@@ -107,9 +212,10 @@ export function Practice({ items, index, onIndex, onBack }: Props) {
             {STAGES.map((s) => (
               <button
                 key={s.id}
-                aria-pressed={settings.stage === s.id}
+                aria-pressed={stage === s.id}
                 onClick={() => {
-                  clear()
+                  again()
+                  setStage(s.id)
                   setSetting({ stage: s.id })
                 }}
               >
@@ -118,9 +224,12 @@ export function Practice({ items, index, onIndex, onBack }: Props) {
             ))}
           </div>
         )}
-        <p className="status" role="status">
-          {done ? '다 썼어요!' : settings.stage === 'free' ? '칸에 써 보세요' : '빨간 점에서 시작해요'}
-        </p>
+        <div className="middle">
+          <p className="status" role="status">
+            {done ? '다 썼어요!' : stage === 'free' ? '칸에 써 보세요' : '빨간 점에서 시작해요'}
+          </p>
+          {pause}
+        </div>
         <div className="actions">
           <button
             onClick={() => {
@@ -131,13 +240,13 @@ export function Practice({ items, index, onIndex, onBack }: Props) {
             쓰는 순서 보기
           </button>
           <button onClick={again}>다시 쓰기</button>
-          {settings.stage === 'free' && !done ? (
+          {stage === 'free' && !done ? (
             <button className="go" disabled={!ink} onClick={() => board.current?.compare()}>
               다 썼어요
             </button>
           ) : (
-            <button className={done ? 'go' : ''} onClick={next}>
-              {done && !lastPart ? '다음 글자' : index < items.length - 1 ? '다음' : '마치기'}
+            <button className={done ? goClass : ''} style={waitStyle} onClick={next}>
+              {done && !lastPart ? '다음 글자' : index < items.length - 1 || done ? '다음' : '마치기'}
             </button>
           )}
         </div>

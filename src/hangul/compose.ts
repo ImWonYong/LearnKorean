@@ -1,4 +1,5 @@
-import { consonant, loweredVowel, MIXED, simpleVowel, type Box, type Stroke } from './strokes'
+import layoutJson from './layout.json'
+import { consonant, loweredVowel, MIXED, narrowYo, simpleVowel, type Box, type Stroke } from './strokes'
 
 const CHO = [...'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ']
 const JUNG = [...'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ']
@@ -26,10 +27,13 @@ export function decompose(ch: string): { cho: string; jung: string; jong: string
   }
 }
 
-function vowelStrokes(j: string, below: Box, right: Box): Stroke[] {
+/** drop: 받침이 있으면 오른쪽 모음의 가로획이 조금 내려온다 */
+function vowelStrokes(j: string, below: Box, right: Box, drop = 0, afterGiyeok = false): Stroke[] {
   const mixed = MIXED[j]
-  if (mixed) return [...simpleVowel(mixed[0], below), ...loweredVowel(mixed[1], right)]
-  return simpleVowel(j, BELOW.includes(j) ? below : right)
+  // '교'에서 ㄱ의 내려오는 획과 부딪치지 않게 세로획을 왼쪽으로 모은다
+  if (j === 'ㅛ' && afterGiyeok) return narrowYo(below)
+  if (mixed) return [...simpleVowel(mixed[0], below), ...(mixed[0] === 'ㅜ' ? loweredVowel(mixed[1], right) : simpleVowel(mixed[1], right, drop))]
+  return BELOW.includes(j) ? simpleVowel(j, below) : simpleVowel(j, right, drop)
 }
 
 /** 낱자 하나를 칸 가운데에 크게 */
@@ -39,33 +43,47 @@ export function jamoGlyph(j: string): Glyph {
     strokes = MIXED[j]
       ? vowelStrokes(j, box(0.1, 0.5, 0.46, 0.26), box(0.64, 0.12, 0.26, 0.76))
       : vowelStrokes(j, box(0.12, 0.34, 0.76, 0.34), box(0.3, 0.12, 0.42, 0.76))
-  } else strokes = consonant(j, box(0.2, 0.2, 0.6, 0.6))
+  } else strokes = consonant(j, 'ㄲㄸㅃㅆㅉ'.includes(j) ? box(0.12, 0.2, 0.76, 0.6) : box(0.2, 0.2, 0.6, 0.6))
   const crowded = j in MIXED || 'ㄲㄸㅃㅆㅉㅒㅖ'.includes(j)
   return { text: j, strokes, weight: crowded ? 0.08 : 0.115 }
 }
 
+type Cell = number[] | null
+/** [x, y, 너비, 높이] (천분율). 나눔고딕에서 잰 자모의 자리 */
+const layout = layoutJson as unknown as {
+  cho: Cell[][][]
+  below: Cell[][][]
+  right: Cell[][]
+  jong: Cell[][]
+}
+
+/** 받침의 높이에 따라 초성 자리가 달라진다 (tools/measure_layout.py와 같은 분류) */
+const jongClass = (j: string) => (!j ? 0 : j === 'ㄴ' ? 1 : 'ㄱㅋㅅ'.includes(j) ? 2 : 'ㅁㅂㅇㄷㅈㅍ'.includes(j) ? 3 : 'ㅊㅎ'.includes(j) ? 5 : 'ㄶㅀ'.includes(j) ? 6 : 4)
+
+const at = (b: number[] | null | undefined): Box => {
+  if (!b) return box(0, 0, 0, 0)
+  const [x, y, w, h] = b.map((v) => v / 1000)
+  return box(x!, y!, w!, h!)
+}
+
 export function syllableGlyph(ch: string): Glyph {
   const { cho, jung, jong } = decompose(ch)
-  const mixed = jung in MIXED
-  const below = BELOW.includes(jung)
-  let c: Box, vb: Box, vr: Box
-  let f = box(0.24, 0.66, 0.52, 0.25)
-  if (jong) {
-    vb = mixed ? box(0.08, 0.36, 0.5, 0.15) : box(0.09, 0.36, 0.82, 0.16)
-    vr = mixed ? box(0.66, 0.07, 0.25, 0.5) : box(0.58, 0.07, 0.3, 0.5)
-    c = below ? box(0.29, 0.07, 0.42, 0.22) : mixed ? box(0.14, 0.07, 0.38, 0.22) : box(0.11, 0.12, 0.37, 0.36)
-  } else {
-    vb = mixed ? box(0.08, 0.58, 0.5, 0.2) : box(0.09, 0.58, 0.82, 0.26)
-    vr = mixed ? box(0.68, 0.08, 0.24, 0.84) : box(0.57, 0.08, 0.34, 0.84)
-    c = below ? box(0.27, 0.12, 0.46, 0.36) : mixed ? box(0.13, 0.13, 0.4, 0.34) : box(0.09, 0.25, 0.38, 0.46)
+  const [c, j, t] = [CHO.indexOf(cho), JUNG.indexOf(jung), JONG.indexOf(jong)]
+  const k = jongClass(jong)
+  const c0 = at(layout.cho[c]![j]![k])
+  const below = at(layout.below[c]![j]![k])
+  if ('ㅗㅛㅘㅙㅚ'.includes(jung) && !'ㄱㄲㅋㅅㅆㅈㅉㅊ'.includes(cho)) {
+    // ㅗ의 세로획이 초성 안으로 들어가지 않게 한다
+    const top = Math.max(below.y, c0.y + c0.h)
+    below.h -= top - below.y
+    below.y = top
   }
-  if (jong && !below && !mixed) f = box(0.26, 0.66, 0.56, 0.25)
   const strokes = [
-    ...consonant(cho, c, !below && !mixed),
-    ...vowelStrokes(jung, vb, vr),
-    ...(jong ? consonant(jong, f) : []),
+    ...consonant(cho, c0, BELOW.includes(jung) || jung in MIXED ? 'lean' : 'slant'),
+    ...vowelStrokes(jung, below, at(layout.right[j]![t]), jong ? 0.08 : 0, 'ㄱㄲㅋ'.includes(cho)),
+    ...(jong ? consonant(jong, at(layout.jong[t]![j])) : []),
   ]
-  return { text: ch, strokes, weight: jong ? 0.06 : 0.075 }
+  return { text: ch, strokes, weight: jong ? 0.06 : 0.07 }
 }
 
 export function glyphFor(ch: string): Glyph {

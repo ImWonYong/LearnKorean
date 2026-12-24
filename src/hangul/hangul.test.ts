@@ -20,20 +20,25 @@ describe('획', () => {
     expect(decompose('가')).toEqual({ cho: 'ㄱ', jung: 'ㅏ', jong: '' })
   })
   it('모든 한글 11,172자를 칸 안에 그리고 끝까지 따라 쓸 수 있는 획으로 만든다', () => {
+    const bad: string[] = []
     for (let c = 0xac00; c <= 0xd7a3; c++) {
       const ch = String.fromCharCode(c)
       for (const s of syllableGlyph(ch).strokes) {
         const ok = s.every((p) => p.x >= 0.04 && p.x <= 0.96 && p.y >= 0.04 && p.y <= 0.96)
-        if (!ok || strokeLength(s) < 0.05) throw new Error(`${ch}의 획이 잘못됨`)
+        if (!ok || strokeLength(s) < 0.05) {
+          bad.push(ch)
+          break
+        }
       }
     }
+    expect(bad.join('')).toBe('')
   })
 })
 
 describe('따라 쓰기', () => {
   it('모든 연습의 모든 획을 시작부터 끝까지 따라가면 완성된다', () => {
     for (const l of LEVELS) for (const g of l.groups) for (const it of g.items) for (const gl of it.glyphs)
-      for (const s of gl.strokes) for (const tol of [0.06, 0.1, 0.21]) {
+      for (const s of gl.strokes) for (const tol of [0.06, 0.1, 0.27]) {
         const t = new StrokeTracer(s, tol)
         s.forEach((p, i) => (i ? t.move(p) : t.down(p)))
         if (!t.done) throw new Error(`${it.label}: 완성되지 않음 (${tol})`)
@@ -42,7 +47,7 @@ describe('따라 쓰기', () => {
   it('어떤 획도 톡 누르는 것만으로는 완성되지 않는다', () => {
     for (const l of LEVELS) for (const g of l.groups) for (const it of g.items) for (const gl of it.glyphs)
       for (const s of gl.strokes) for (const q of s) {
-        const t = new StrokeTracer(s, 0.21)
+        const t = new StrokeTracer(s, 0.27)
         t.down(q); t.move(q); t.move(q)
         if (t.done) throw new Error(`${it.label}: 누르기만 했는데 완성됨`)
       }

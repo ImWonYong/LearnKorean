@@ -72,7 +72,7 @@ header { display: flex; align-items: center; gap: 16px; }
 .levels span { font-weight: 400; }
 
 /* 글자 목록 */
-.list, .settings { background: var(--cream); }
+.list, .settings, .recorder, .summary { background: var(--cream); }
 .tabs { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0; }
 .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 14px; }
 .items button { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: 12px 8px 8px; border-radius: 18px; }
@@ -101,7 +101,7 @@ header { display: flex; align-items: center; gap: 16px; }
   touch-action: none; display: block;
 }
 .stamp {
-  position: absolute; left: calc(50% + min(50cqw, 50cqh) - 158px); top: calc(50% + min(50cqw, 50cqh) - 158px);
+  left: calc(50% + min(50cqw, 50cqh) - 158px); top: calc(50% + min(50cqw, 50cqh) - 158px);
   width: 136px; height: 136px; border-radius: 50%; border: 6px double var(--red); color: var(--red);
   background: #fffefbd9; display: grid; place-content: center; text-align: center;
   font-weight: 800; font-size: 25px; line-height: 1.15; transform: rotate(-9deg); pointer-events: none;
@@ -112,6 +112,34 @@ aside { display: flex; flex-direction: column; justify-content: space-between; g
 .stages, .actions { display: grid; gap: 10px; }
 .status { font-weight: 700; font-size: 20px; text-align: center; }
 .actions .go { min-height: 84px; font-size: 24px; }
+
+.paper .stamp { position: absolute; }
+.middle { display: grid; gap: 10px; }
+.waiting { position: relative; overflow: hidden; }
+.waiting::after {
+  content: ''; position: absolute; left: 0; bottom: 0; height: 10px; width: 100%; background: var(--yellow);
+  transform-origin: left; animation: fill var(--wait) linear both;
+}
+@keyframes fill { from { transform: scaleX(0); } }
+
+/* 묶음을 마친 화면 */
+.summary { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; text-align: center; }
+.summary .stamp { width: 200px; height: 200px; font-size: 38px; }
+.summary p { font-size: 26px; font-weight: 700; }
+.summary div:last-child { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 16px; }
+.summary button { min-height: 72px; padding-inline: 28px; font-size: 21px; }
+
+/* 목소리 녹음 */
+.recorder { display: grid; gap: 16px; align-content: start; }
+.recorder > * { width: 100%; max-width: 900px; margin: 0 auto; }
+.recorder h1 { font-size: 34px; }
+.recorder ul { list-style: none; padding: 0; display: grid; gap: 10px; }
+.recorder li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--paper); border-radius: 16px; padding: 10px 14px; }
+.recorder li strong { flex: 1; font-size: 24px; }
+.recorder li strong span { display: inline-block; min-width: 1.6em; color: var(--blue); }
+.recorder li button { background: var(--cream); }
+.recorder .danger, .seg .danger { background: var(--red); color: #fff; }
+.error { background: var(--red); color: #fff; border-radius: 12px; padding: 12px 16px; }
 
 /* 설정 */
 .settings { display: grid; gap: 14px; align-content: start; max-width: none; }
@@ -126,7 +154,6 @@ aside { display: flex; flex-direction: column; justify-content: space-between; g
 .seg { display: flex; flex-wrap: wrap; gap: 8px; }
 .seg button { background: var(--cream); min-height: 46px; }
 .seg button[aria-pressed='true'] { background: var(--blue); }
-.seg .danger { background: var(--red); color: #fff; }
 textarea {
   font: inherit; font-size: 20px; width: 100%; padding: 12px; border: 2px solid var(--line); border-radius: 12px;
   background: #fff; color: inherit; resize: vertical; user-select: text; -webkit-user-select: text;
@@ -139,6 +166,7 @@ textarea {
   .actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .stages button, .actions button { padding: 6px; }
   .actions .go { min-height: 64px; font-size: 20px; }
+  .middle { min-height: 52px; display: flex; align-items: center; justify-content: center; gap: 16px; }
   .levels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .levels .glyph { width: min(58%, 17vh); }
 }
@@ -152,4 +180,4 @@ textarea {
   .title .picture { font-size: 28px; }
   .stages button, .actions button { font-size: 15px; }
 }
-@media (prefers-reduced-motion: reduce) { .stamp { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .stamp, .waiting::after { animation: none; } }
